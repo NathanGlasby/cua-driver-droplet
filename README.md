@@ -1,99 +1,58 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="Assets/icon.svg" width="64" height="64" alt="">
 
 # Cua Driver for Droppy
 
-A [Droppy](https://getdroppy.app) droplet for [cua-driver](https://github.com/trycua/cua). It shows you when an agent is driving your Mac, and gives you a few ways to stop it.
+A [Droppy](https://getdroppy.app) droplet for [cua-driver](https://github.com/trycua/cua), the tool coding agents use to work in Mac apps. It shows which app an agent is in, tells you whether that app is behind your windows or in front of you, and stops every agent with one press.
 
-![The shelf widget with three agent sessions](docs/shelf-widget.png)
+![The notch while an agent opens an app, works behind your windows, and works in front of you](Assets/notch.png)
 
-## What it does
+## Behind you or in front of you
 
-While a session is acting, the notch shows a cursor glyph and the session's name. The glyph turns into a record mark while that agent records the screen, and with several agents driving you get a count instead, like `×2`. Agents pause to think between actions, so a session keeps counting as driving for 30 seconds after its last one (anything from 15 seconds to 2 minutes, in Settings). That keeps the notch from flickering.
+Agents mostly work in the background: they open an app behind your windows and click around in there while you do something else. Sometimes they take the front. The notch keeps those apart.
 
-![The live activity beside the notch](docs/notch.png)
+- While an agent opens an app, you see its icon and "Opening".
+- While the agent works behind your windows, you see the app's icon and two layers with the lower one filled.
+- When the app is in front of you, the notch says "In front" in orange. Orange never means anything else here.
 
-When an agent starts driving, a card drops out of the notch with its name. You won't get one for sessions that were already running when Droppy started or while the Mac was asleep, and you can turn the card off.
+When an app comes to the front by itself, a card says so and has a button that stops every agent. An app that opens in the background gets a smaller card without buttons, gone after three seconds. The same app won't get another card within a minute, and you can turn off either kind in Settings.
 
-![The card an agent gets when it starts driving](docs/hud.png)
+![The card for an app that opened in the background, and the one for an app that came to the front](Assets/cards.png)
 
-The shelf widget lists every session the driver is running: its name, the kind of client, when it started, how long ago it last acted, and a Stop button. Beside another widget it just shows how many agents are driving.
+Switching apps yourself doesn't set off a card. The droplet checks how long ago somebody used the keyboard, mouse or trackpad, and if that was you, it stays quiet.
 
-With no agent connected, the widget says whether cua-driver has Accessibility and Screen Recording. Settings also shows the driver's version and permission mode. If the driver runs in unrestricted mode, where agents act without asking, the widget's header shows a warning.
+## On the shelf
 
-![Cua Driver's page in Droppy's Settings](docs/settings.png)
+The widget names the app the agents are in, and with more than one agent it lists who is working and who is idle. If there is room, it also shows what happened lately, such as "Safari came to the front".
 
-## Stopping an agent
+![The shelf widget with one agent in front, and with four agents](Assets/widget.png)
 
-There are four ways:
+There is also a Command Center tile, and Thunderstorm finds "Stop every agent" and the agents by name.
 
-- The Stop button on a session's row ends that session.
-- The stop disc in the widget's header ends all of them, and blocks new ones.
-- ⌃⌥⌘⎋ stops every agent from any app, even with the shelf closed, and a card on the notch tells you how many it stopped. You can rebind it on Droppy's Shortcuts page.
-- Opening `droppy://droplet/cuadriver/stop` does the same as the shortcut, so a script, a Shortcut or a launcher can stop everything:
+## Stopping agents
 
-  ```bash
-  open "droppy://droplet/cuadriver/stop"
-  ```
+Press the stop button on the widget or the card, use the Command Center tile, or press ⌃⌥⌘Esc in any app. You can change the shortcut on Droppy's Shortcuts page.
 
-Stopping every agent is a kill switch. After it, cua-driver refuses every call from every agent until the driver restarts (`cua-driver stop`, then `cua-driver serve`), and the widget and Settings say so for as long as that lasts. Stopping a single session doesn't block anything else.
+cua-driver then refuses every agent, including new ones, until you press "Let back in". That button restarts the driver. The droplet asks the driver whether the block took hold before it says "stopped", and if it can't confirm that, it tells you agents may still be working.
 
-Stopping only revokes. It can't start a session or grant one anything, which is why it's fine that any app on the Mac can open that URL. A session without a label can't be stopped by name, so its Stop button stops every agent.
+It stops all of them because cua-driver 0.85 has no working way to stop just one: it accepts the request and the agent carries on.
 
-## How it works
+Scripts can open `droppy://droplet/cuadriver/stop`. Any web page can open a link too, so by default a link only asks you. Turn on "Links can stop agents" in Settings to have it stop them right away.
 
-The droplet talks to the cua-driver daemon over its local socket, `~/Library/Caches/cua-driver/cua-driver.sock`. Each request and each answer is one JSON object per line:
+## What it can't see
 
-| What | Request |
-| --- | --- |
-| List sessions from every client | `{"method":"sessions_list"}` |
-| Driver version | `{"method":"metadata"}` |
-| Permission mode | `{"method":"authorization_status"}` |
-| Accessibility and Screen Recording | `{"method":"call","name":"check_permissions","args":{}}` |
-| Stop one session | `{"method":"revoke_authorization","args":{"session":"<label>"}}` |
-| Stop every session | `{"method":"revoke_authorization","args":{"all":true}}` |
-
-It asks for the session list every 2 seconds while an agent drives, every 3 seconds while sessions sit idle, and every 5 seconds with none. When the daemon isn't running it checks every 30 seconds, and it also watches the socket's folder, so it notices a daemon starting within a moment. The version, mode and permissions are read when the daemon comes up, when the widget or Settings comes on screen, and every 30 seconds while one of them is there. Every socket call runs on a background queue with a 1.5-second limit, and a Mac waking from sleep triggers a read straight away.
-
-The daemon keeps listing a revoked session as `active` until it expires, so the droplet hides any session it stopped until that session acts again. After a revoke of every session, the daemon answers each later call with the refusal code `authorization_suspended`; that's how the droplet tells a blocked driver from one that lacks permissions.
-
-The daemon's protocol isn't documented as a public API. I worked it out from cua-driver 0.38.0 and its source, so a later driver release could change it.
+- Agents that run cua-driver inside their own process never reach the shared driver, so they don't show up and can't be stopped from here. That's the case when an agent's MCP command is `cua-driver mcp` with `--foreground` or `--direct`. Plain `cua-driver mcp` works.
+- The driver doesn't say which agent is in which app. With several agents working, the widget says "One of 3 agents" and leaves it at that.
+- When an app comes forward while you're typing, it can be hard to say who did it. The droplet only shows a card if an agent works in that app and you haven't just pressed a shortcut, as you would for Spotlight. The notch says "In front" either way.
 
 ## Privacy
 
-The droplet reads session labels, client kinds and timings from the daemon. It never reads what an agent sees or does, and it doesn't send anything off your Mac. It stores your three settings in Droppy's preferences and nothing else.
-
-## Requirements
-
-- cua-driver running on the same Mac (`cua-driver serve`, or any agent that starts it)
-- Droppy 15.3 or later
+Nothing leaves your Mac. The droplet asks the local driver for agent names and timings. From macOS it reads which apps open, quit and come to the front, the stacking order of windows, and how long ago there was input. It doesn't read window titles, window contents or what you type, and it needs no macOS permissions of its own. The list of recent events is kept in memory and gone when Droppy quits.
 
 ## Install
 
-Cua Driver isn't in the Droppy Store yet, so for now you install a build from [Releases](../../releases).
+You need Droppy 17 or later and [cua-driver](https://github.com/trycua/cua) on the same Mac. The droplet is tested with cua-driver 0.85.
 
-1. Download `Cuadriver-<version>.droplet.zip` from the latest release and unzip it. You get `Cuadriver.droplet`.
-2. In Droppy, open Settings › Store › Local droplets, add `Cuadriver.droplet` and approve it.
+1. Download the zip from the [latest release](https://github.com/NathanGlasby/cua-driver-droplet/releases/latest) and unzip it.
+2. In Droppy, open Settings, Store, Local droplets, add `Cuadriver.droplet` and approve it.
 
-This build isn't signed by Droppy, so Droppy asks you to approve it again each time it opens. [Droppy Playground](https://getdroppy.app/download/playground) runs it without asking: put it in `~/Library/Application Support/Droppy Playground/Droplets/cuadriver/` and relaunch the Playground. Once the droplet is in the Store, Droppy signs it and the prompt goes away.
-
-## Developing
-
-Set up the DroppyKit SDK first ([Add the package](https://getdroppy.app/docs/droppykit/add-spm)), then:
-
-```bash
-droppykit run        # the harness, with sample sessions
-CUADRIVER_LIVE=1 droppykit run   # the harness against the daemon on this Mac
-droppykit build      # .build/Cuadriver.droplet
-droppykit validate   # the Store's checks
-droppykit run -- --shots ./shots --report ./shots/report.json
-```
-
-The harness shows three sample sessions and an agent's card on the notch, so every surface has something on it. Stop removes the sample rows without talking to any daemon.
-
-To try it in Droppy Playground, copy `.build/Cuadriver.droplet` to `~/Library/Application Support/Droppy Playground/Droplets/cuadriver/` and relaunch the Playground. In Droppy itself, add it under Settings › Store › Local droplets.
-
-## Before submitting to the Store
-
-- `Cuadriver.icon` is a placeholder, and the Droppy team designs Store icons. Icon idea for the merge request: the `cursorarrow.rays` SF Symbol, maybe with a stop mark.
-- `droppykit submit` fills in `creator.gitlab` from your signed-in `glab` account.
-- The droplet connects to a local Unix socket that belongs to another app. No DroppyKit capability covers that, so ask the Droppy team about it in the merge request.
+Droppy asks you to approve a local build again each time it opens. [Droppy Playground](https://getdroppy.app/download/playground) runs it without asking.
